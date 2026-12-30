@@ -662,7 +662,11 @@ class NEXORAApp:
                             st.write("Total order quantity:", f"{orders['quantity'].sum():,} units")
                             st.write("Unique delivery regions:", len(orders['region'].unique()))
 
-                        results = self.optimizer.optimize(warehouses, orders)
+                        results = self.optimizer.optimize(
+                            warehouses,
+                            orders,
+                            self.data_loader.warehouse_product_inventory_df
+                        )
 
                         st.success("✅ Optimization complete!")
 
