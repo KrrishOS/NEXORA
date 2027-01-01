@@ -204,6 +204,117 @@ class DataLoader:
         self.logger.info("SKU inventory validation passed")
         return True
 
+
+    def validate_business_rules(self) -> bool:
+        """Validate supply-chain business constraints and master-data references."""
+
+        try:
+            w = self.warehouses_df
+            p = self.products_df
+            s = self.sales_df
+            sup = self.suppliers_df
+            t = self.transport_df
+            inv = self.warehouse_product_inventory_df
+
+            checks = {
+                "Warehouse capacity positive":
+                    (w["capacity"] > 0).all(),
+
+                "Warehouse stock non-negative":
+                    (w["current_stock"] >= 0).all(),
+
+                "Warehouse stock within capacity":
+                    (w["current_stock"] <= w["capacity"]).all(),
+
+                "Product cost non-negative":
+                    (p["unit_cost"] >= 0).all(),
+
+                "Product reorder point non-negative":
+                    (p["reorder_point"] >= 0).all(),
+
+                "Minimum order quantity positive":
+                    (p["min_order_qty"] > 0).all(),
+
+                "Lead time non-negative":
+                    (p["lead_time_days"] >= 0).all(),
+
+                "Sales quantity positive":
+                    (s["quantity"] > 0).all(),
+
+                "Supplier reliability in 0-100":
+                    sup["reliability_score"].between(0, 100).all(),
+
+                "Supplier lead-time reliability in 0-100":
+                    sup["lead_time_reliability"].between(0, 100).all(),
+
+                "Supplier quality in 0-100":
+                    sup["quality_score"].between(0, 100).all(),
+
+                "Transport cost non-negative":
+                    (t["cost_per_mile"] >= 0).all(),
+
+                "Transport time non-negative":
+                    (t["transit_time_days"] >= 0).all(),
+            }
+
+            # SKU inventory is optional for non-CSV input sources.
+            if inv is not None:
+                checks.update({
+                    "SKU stock non-negative":
+                        (inv["stock_quantity"] >= 0).all(),
+
+                    "Valid warehouse references":
+                        set(inv["warehouse_id"]).issubset(
+                            set(w["warehouse_id"])
+                        ),
+
+                    "Valid SKU product references":
+                        set(inv["product_id"]).issubset(
+                            set(p["product_id"])
+                        ),
+                })
+
+            checks.update({
+                "Valid product references":
+                    set(s["product_id"]).issubset(
+                        set(p["product_id"])
+                    ),
+
+                "Valid supplier references":
+                    set(p["supplier_id"]).issubset(
+                        set(sup["supplier_id"])
+                    ),
+            })
+
+            failed_checks = [
+                name for name, passed in checks.items()
+                if not passed
+            ]
+
+            for name, passed in checks.items():
+                status = "PASS" if passed else "FAIL"
+                self.logger.info(f"[{status}] {name}")
+
+            if failed_checks:
+                self.logger.error(
+                    f"Business-rule validation failed: {failed_checks}"
+                )
+                return False
+
+            self.logger.info(
+                f"Business-rule validation passed: "
+                f"{len(checks)}/{len(checks)} checks"
+            )
+
+            return True
+
+        except Exception as e:
+            self.logger.error(
+                f"Business-rule validation error: {str(e)}"
+            )
+            return False
+
+
     def validate_data(self) -> bool:
         """Validate required columns, coordinates, and product references."""
         try:
@@ -301,6 +412,10 @@ class DataLoader:
                     "SKU inventory dataset not supplied; "
                     "SKU-level validation skipped"
                 )
+
+
+            if not self.validate_business_rules():
+                return False
 
             return True
 
